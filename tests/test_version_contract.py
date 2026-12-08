@@ -8,6 +8,7 @@ for, so a bump that touches one file but not the other fails here.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -20,7 +21,7 @@ ACTION = ROOT / "action.yml"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 
 # The analyzer release this action version defaults to.
-EXPECTED_DEFAULT = "3.5.0"
+EXPECTED_DEFAULT = "4.5.0"
 
 _ACTION_DEFAULT = re.compile(
     r'^  version:\n(?:    (?!default:).*\n)*?    default: "(?P<v>[^"]+)"', re.MULTILINE
@@ -72,3 +73,19 @@ def test_rule_catalog_flags_work_on_the_installed_analyzer():
     assert explained.returncode == 0, explained.stderr
     assert "PY-SEC-001" in explained.stdout
     assert "RULES.md" in explained.stdout, explained.stdout
+
+
+def test_installed_analyzer_reports_evidence_and_secrets(tmp_path):
+    """4.5.0 contract the action passes through: findings carry ``evidence``
+    and the language-neutral SECRET-001 rule is in the catalog."""
+    pytest.importorskip("cqa_analyzer")
+    explained = _cli("--explain", "SECRET-001")
+    assert explained.returncode == 0, explained.stderr
+    assert "CWE-798" in explained.stdout
+
+    source = "def f():\n    try:\n        g()\n    except Exception:\n        pass\n"
+    (tmp_path / "m.py").write_text(source)
+    report = _cli(str(tmp_path), "--offline", "--output-format", "json")
+    assert report.returncode in (0, 1), report.stderr
+    findings = json.loads(report.stdout)["findings"]
+    assert findings and all("evidence" in finding for finding in findings)
